@@ -1,5 +1,14 @@
 # Wish
 
+> [!WARNING]
+>
+> This module path is deprecated and will not receive further updates. Use
+> [`charm.land/wish/v2`](https://pkg.go.dev/charm.land/wish/v2) instead:
+>
+> ```bash
+> go get charm.land/wish/v2@latest
+> ```
+
 <p>
     <img style="width: 247px" src="https://stuff.charm.sh/wish/wish-header.png" alt="A nice rendering of a star, anthropomorphized somewhat by means of a smile, with the words ‘Charm Wish’ next to it">
     <br>

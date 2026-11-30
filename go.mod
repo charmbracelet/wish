@@ -1,3 +1,4 @@
+// Deprecated: use charm.land/wish/v2 instead.
 module github.com/charmbracelet/wish
 
 go 1.23.0
