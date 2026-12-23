@@ -70,7 +70,8 @@ func Middleware(repoDir string, gh Hooks) wish.Middleware {
 	return func(sh ssh.Handler) ssh.Handler {
 		return func(s ssh.Session) {
 			cmd := s.Command()
-			if len(cmd) == 2 {
+			if len(cmd) == 2 &&
+				(cmd[0] == "git-receive-pack" || cmd[0] == "git-upload-archive" || cmd[0] == "git-upload-pack") {
 				gc := cmd[0]
 				repo, ok := cleanRepo(cmd[1])
 				if !ok {
