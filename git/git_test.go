@@ -14,8 +14,22 @@ import (
 
 	"charm.land/ssh"
 	"charm.land/wish/v2"
+	"charm.land/wish/v2/testsession"
 	"github.com/charmbracelet/keygen"
 )
+
+func TestGitMiddlewarePassesThroughNonGitCommands(t *testing.T) {
+	sess := testsession.New(t, &ssh.Server{
+		Handler: Middleware(t.TempDir(), &testHooks{})(func(s ssh.Session) {
+			wish.Println(s, s.Command()[1])
+		}),
+	}, nil)
+
+	out, err := sess.Output("echo .")
+	if err != nil || string(out) != ".\n" {
+		t.Fatalf("echo . returned output %q and error %v, want %q and no error", out, err, ".\n")
+	}
+}
 
 func TestGitMiddleware(t *testing.T) {
 	pubkey, pkPath := createKeyPair(t)
