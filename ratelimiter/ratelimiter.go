@@ -6,6 +6,7 @@ package ratelimiter
 import (
 	"errors"
 	"net"
+	"sync"
 
 	"charm.land/log/v2"
 	"charm.land/ssh"
@@ -59,6 +60,7 @@ func NewRateLimiter(r rate.Limit, burst int, maxEntries int) RateLimiter {
 }
 
 type limiters struct {
+	mu    sync.Mutex
 	cache *lru.Cache[string, *rate.Limiter]
 	rate  rate.Limit
 	burst int
@@ -67,21 +69,28 @@ type limiters struct {
 func (r *limiters) Allow(s ssh.Session) error {
 	var key string
 	switch addr := s.RemoteAddr().(type) {
+	case nil:
+		key = ""
 	case *net.TCPAddr:
 		key = addr.IP.String()
 	default:
-		key = addr.String()
+		raw := addr.String()
+		if host, _, err := net.SplitHostPort(raw); err == nil {
+			key = host
+		} else {
+			key = raw
+		}
 	}
 
-	var allowed bool
+	r.mu.Lock()
 	limiter, ok := r.cache.Get(key)
-	if ok {
-		allowed = limiter.Allow()
-	} else {
-		limiter := rate.NewLimiter(r.rate, r.burst)
-		allowed = limiter.Allow()
+	if !ok {
+		limiter = rate.NewLimiter(r.rate, r.burst)
 		r.cache.Add(key, limiter)
 	}
+	r.mu.Unlock()
+
+	allowed := limiter.Allow()
 
 	log.Debug("rate limiter key", "key", key, "allowed", allowed)
 	if allowed {

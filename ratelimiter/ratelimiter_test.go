@@ -1,6 +1,10 @@
 package ratelimiter
 
 import (
+	"errors"
+	"net"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -71,5 +75,65 @@ func TestRateLimiter(t *testing.T) {
 	}
 	if err := sess.Run(""); err != nil {
 		t.Fatalf("expected no errors, got %v", err)
+	}
+}
+
+type stubAddr string
+
+func (a stubAddr) Network() string { return "custom" }
+func (a stubAddr) String() string  { return string(a) }
+
+type stubSession struct {
+	ssh.Session
+	addr net.Addr
+}
+
+func (s stubSession) RemoteAddr() net.Addr { return s.addr }
+
+func TestRateLimiterConcurrentFirstBurst(t *testing.T) {
+	rl := NewRateLimiter(rate.Limit(1), 1, 16)
+	sess := stubSession{addr: &net.TCPAddr{IP: net.ParseIP("192.0.2.10"), Port: 2222}}
+
+	const workers = 32
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	var allowed, rejected atomic.Int64
+
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			err := rl.Allow(sess)
+			switch {
+			case err == nil:
+				allowed.Add(1)
+			case errors.Is(err, ErrRateLimitExceeded):
+				rejected.Add(1)
+			default:
+				t.Errorf("unexpected error: %v", err)
+			}
+		}()
+	}
+
+	close(start)
+	wg.Wait()
+
+	if allowed.Load() != 1 || rejected.Load() != workers-1 {
+		t.Fatalf("got allowed=%d rejected=%d, want allowed=1 rejected=%d", allowed.Load(), rejected.Load(), workers-1)
+	}
+}
+
+func TestRateLimiterRemoteAddr(t *testing.T) {
+	rl := NewRateLimiter(rate.Limit(1), 1, 16)
+
+	if err := rl.Allow(stubSession{addr: nil}); err != nil {
+		t.Fatalf("nil RemoteAddr first call failed: %v", err)
+	}
+	if err := rl.Allow(stubSession{addr: stubAddr("192.0.2.1:10001")}); err != nil {
+		t.Fatalf("custom addr first call failed: %v", err)
+	}
+	if err := rl.Allow(stubSession{addr: stubAddr("192.0.2.1:10002")}); !errors.Is(err, ErrRateLimitExceeded) {
+		t.Fatalf("custom addr from same host got %v, want ErrRateLimitExceeded", err)
 	}
 }
