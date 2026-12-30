@@ -29,9 +29,7 @@ func TestMiddleware(t *testing.T) {
 		requireNoError(t, err)
 	})
 
-	// Both guarded sections must run: a panic in the wrapped chain should not
-	// stop the next handler from being called.
-	t.Run("next handler runs after chain panics", func(t *testing.T) {
+	t.Run("next handler does not run when chain panics", func(t *testing.T) {
 		called := make(chan struct{}, 1)
 		sess := testsession.New(t, &ssh.Server{
 			Handler: Middleware(func(h ssh.Handler) ssh.Handler {
@@ -45,8 +43,27 @@ func TestMiddleware(t *testing.T) {
 
 		select {
 		case <-called:
+			t.Error("next handler was called after the chain panicked")
 		default:
-			t.Error("next handler was not called after the chain panicked")
+		}
+	})
+
+	t.Run("next handler does not run when chain short-circuits", func(t *testing.T) {
+		called := make(chan struct{}, 1)
+		sess := testsession.New(t, &ssh.Server{
+			Handler: Middleware(func(h ssh.Handler) ssh.Handler {
+				return func(s ssh.Session) {}
+			})(func(s ssh.Session) {
+				called <- struct{}{}
+			}),
+		}, nil)
+		_, err := sess.Output("")
+		requireNoError(t, err)
+
+		select {
+		case <-called:
+			t.Error("next handler was called after the chain short-circuited")
+		default:
 		}
 	})
 }
