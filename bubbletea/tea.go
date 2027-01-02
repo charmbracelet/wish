@@ -4,6 +4,7 @@ package bubbletea
 import (
 	"context"
 	"runtime/debug"
+	"sync"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/log/v2"
@@ -64,7 +65,9 @@ func MiddlewareWithProgramHandler(handler ProgramHandler) wish.Middleware {
 				return
 			}
 			ctx, cancel := context.WithCancel(sess.Context())
+			done := make(chan struct{})
 			go func() {
+				defer close(done)
 				// This runs on its own goroutine, so the recover middleware
 				// cannot see it: a recover only catches panics unwinding its
 				// own stack. Without this, a panic here would take down the
@@ -86,19 +89,31 @@ func MiddlewareWithProgramHandler(handler ProgramHandler) wish.Middleware {
 					case <-ctx.Done():
 						program.Quit()
 						return
-					case w := <-windowChanges:
+					case w, ok := <-windowChanges:
+						if !ok {
+							// Stop reading once the resize channel closes so
+							// this loop does not spin sending zero-size events,
+							// while keeping ctx.Done() active.
+							windowChanges = nil
+							continue
+						}
 						program.Send(tea.WindowSizeMsg{Width: w.Width, Height: w.Height})
 					}
 				}
 			}()
+			stop := sync.OnceFunc(func() {
+				// p.Kill() will force kill the program if it's still running,
+				// and restore the terminal to its original state in case of a
+				// tui crash.
+				program.Kill()
+				cancel()
+				<-done
+			})
+			defer stop()
 			if _, err := program.Run(); err != nil {
 				log.Error("app exit with error", "error", err)
 			}
-			// p.Kill() will force kill the program if it's still running,
-			// and restore the terminal to its original state in case of a
-			// tui crash
-			program.Kill()
-			cancel()
+			stop()
 			next(sess)
 		}
 	}
